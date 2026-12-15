@@ -273,9 +273,9 @@ python -m pip install pycryptodome==4.7.0 securesystemslib==1.5.1
 To reproduce the performance measurements and correctness tests:
 
 ```sh
-python slh_dsa_tuf_experiment.py 
-    --sign-n 100 
-    --verify-n 1000 
+python slh_dsa_tuf_experiment.py \
+    --sign-n 100 \
+    --verify-n 1000 \
     --out results
 ```
 
@@ -285,11 +285,11 @@ With OpenSSL 3.5 or newer, the generated signatures can be independently verifie
 
 ```sh
 for p in 128s 192s 256s; do
-    openssl pkeyutl -verify -rawin 
-        -pubin 
-        -inkey "results/slh-dsa-sha2-$p/public.pem" 
-        -in "results/slh-dsa-sha2-$p/pre-sign.bin" 
-        -sigfile "results/slh-dsa-sha2-$p/signature.bin" 
+    openssl pkeyutl -verify -rawin \
+        -pubin \
+        -inkey "results/slh-dsa-sha2-$p/public.pem" \
+        -in "results/slh-dsa-sha2-$p/pre-sign.bin" \
+        -sigfile "results/slh-dsa-sha2-$p/signature.bin" \
         || exit 1
 done
 ```
