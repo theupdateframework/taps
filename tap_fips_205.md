@@ -10,7 +10,7 @@
 
 # Abstract
 
-This TAP adds SLH-DSA (FIPS 205\) as a signing scheme for TUF metadata. SLH-DSA is a stateless hash-based signature scheme, its security relies on cryptographic hash-function assumptions. The TAP reuses the pre-signing byte string defined in TAP 21 for ML-DSA, so both post-quantum schemes follow the same rule. SLH-DSA signatures are large, so the scheme is intended mainly, but not only, for the **root role**.
+This TAP adds SLH-DSA (FIPS 205) as a signing scheme for TUF metadata. SLH-DSA is a stateless hash-based signature scheme, its security relies on cryptographic hash-function assumptions. The TAP reuses the pre-signing byte string defined in TAP 21 for ML-DSA, so both post-quantum schemes follow the same rule. SLH-DSA signatures are large, so the scheme is intended mainly, but not only, for the **root role**.
 
 # Motivation
 
@@ -35,8 +35,6 @@ Implementations MUST sign the pre-signing byte string defined below instead of s
 0x74 || 0x75 || 0x66 || <version> || H(MSG)
 ```
 
-&nbsp;
-
 where MSG is the byte representation of the metadata object's signed field, encoded using the canonical JSON format specified by TUF. The outer signatures field MUST NOT be included.
 
 The first three bytes are the ASCII codes for `tuf`. The version is a single byte. `0x01` is currently the only defined version.
@@ -55,7 +53,7 @@ When using a cryptographic interface that performs FIPS 205 message encoding int
 * `keyval.public`: PEM encoding of the DER-encoded `SubjectPublicKeyInfo` structure as defined for SLH-DSA in RFC 9909  
 * `signature.sig`: hex-encoded signature byte string as per FIPS 205
 
-The public key's algorithm identifier MUST correspond to the pure SLH-DSA parameter set specified in scheme. The AlgorithmIdentifier parameters field MUST be absent, as specified in RFC 9909\.
+The public key's algorithm identifier MUST correspond to the pure SLH-DSA parameter set specified in scheme. The AlgorithmIdentifier parameters field MUST be absent, as specified in RFC 9909.
 
 Example key:
 
@@ -111,7 +109,7 @@ Example key:
 5. Verify the signature over the pre-signing byte string with pure SLH-DSA (FIPS 205, Algorithm 24 `slh_verify`) and an empty context  
 6. Implementations MUST NOT fall back to another interpretation of the signature, such as HashSLH-DSA
 
-A signature that fails any of the checks defined in this section MUST NOT count toward the signature threshold. Metadata acceptance remains governed by the existing TUF verification and threshold rules.&nbsp;
+A signature that fails any of the checks defined in this section MUST NOT count toward the signature threshold. Metadata acceptance remains governed by the existing TUF verification and threshold rules.
 
 ## Usage guidance
 
@@ -123,25 +121,25 @@ This section is not normative.
 
 For example, a repository with two ML-DSA root keys, two SLH-DSA root keys, and a threshold of three requires signatures from both algorithm families. Neither family alone can satisfy the threshold. Such configurations trade availability for resistance to the compromise of an entire signature family.
 
-TUF clients may limit the maximum size of metadata downloads.<!-- gdoc_comment_begin: c1 --> Due to the size of SLH-DSA signatures, metadata may exceed these limits, especially during root rotation, when signatures from both old and new keys may be required.<!-- gdoc_comment_end: c1 -->
+TUF clients may limit the maximum size of metadata downloads. Due to the size of SLH-DSA signatures, metadata may exceed these limits, especially during root rotation, when signatures from both old and new keys may be required.
 
-<!-- gdoc_comment_begin: c2 -->python-tuf, go-tuf and tuf-js default to 16384 bytes for timestamp and 512000 bytes for root.<!-- gdoc_comment_end: c2 --> A single hex-encoded SLH-DSA-SHA2-192s or SLH-DSA-SHA2-256s signature exceeds the default timestamp limit, while a single SLH-DSA-SHA2-128s signature leaves only 672 bytes for the rest of the metadata. During root rotation, signatures from both the previous and the replacement keys may be required: ten SLH-DSA-SHA2-256s signatures take 595840 bytes, which exceeds the default root limit. Repository operators should ensure that client metadata download limits are sufficient before deploying SLH-DSA keys.
+python-tuf, go-tuf and tuf-js default to 16384 bytes for timestamp and 512000 bytes for root. A single hex-encoded SLH-DSA-SHA2-192s or SLH-DSA-SHA2-256s signature exceeds the default timestamp limit, while a single SLH-DSA-SHA2-128s signature leaves only 672 bytes for the rest of the metadata. During root rotation, signatures from both the previous and the replacement keys may be required: ten SLH-DSA-SHA2-256s signatures take 595840 bytes, which exceeds the default root limit. Repository operators should ensure that client metadata download limits are sufficient before deploying SLH-DSA keys.
 
 Using SLH-DSA only for the root role strengthens the repository's trust anchor but does not provide post-quantum protection for metadata authenticated exclusively by quantum-vulnerable signature schemes.
 
 # Rationale
 
-<!-- gdoc_comment_begin: c3 -->Why reuse the TAP 21 pre-signing byte string? It gives one rule for both post-quantum schemes. It also keeps the input to an HSM or KMS small and bounded, which is the same need that motivated TAP 21<!-- gdoc_comment_end: c3 -->.
+Why reuse the TAP 21 pre-signing byte string? It gives one rule for both post-quantum schemes. It also keeps the input to an HSM or KMS small and bounded, which is the same need that motivated TAP 21.
 
-Why only the "s" parameter sets? The "s" (small) sets produce signatures about half the size of the "f" (fast) sets. TUF metadata is verified far more often than it is signed, <!-- gdoc_comment_begin: c4 -->so size matters more than signing speed<!-- gdoc_comment_end: c4 -->.
+Why only the "s" parameter sets? The "s" (small) sets produce signatures about half the size of the "f" (fast) sets. TUF metadata is verified far more often than it is signed, so size matters more than signing speed.
 
-<!-- gdoc_comment_begin: c5 -->Why SHA2 and not SHAKE<!-- gdoc_comment_end: c5 -->? The SHA2 sets have wider support today. For example, SLH-DSA-SHA2-128s is the set offered by Google Cloud KMS. SHAKE-based parameter sets could be added in the future if needed.
+Why SHA2 and not SHAKE? The SHA2 sets have wider support today. For example, SLH-DSA-SHA2-128s is the set offered by Google Cloud KMS. SHAKE-based parameter sets could be added in the future if needed.
 
-Why are all three parameter sets required? FIPS 205 defines 12 parameter sets, and this TAP uses three of them. Once a library supports SLH-DSA, supporting one more parameter set costs a client very little, and TAP 21 requires all three ML-DSA parameter sets in the same way. Clients often implement only what is required, so an optional parameter set may not be usable in practice for a long time. Requiring all three lets a repository choose its security category without waiting for clients.&nbsp;
+Why are all three parameter sets required? FIPS 205 defines 12 parameter sets, and this TAP uses three of them. Once a library supports SLH-DSA, supporting one more parameter set costs a client very little, and TAP 21 requires all three ML-DSA parameter sets in the same way. Clients often implement only what is required, so an optional parameter set may not be usable in practice for a long time. Requiring all three lets a repository choose its security category without waiting for clients.
 
-What about higher security levels? SLH-DSA-SHA2-128s is NIST security category 1, SLH-DSA-SHA2-192s is category 3 and SLH-DSA-SHA2-256s is category 5\. Repositories that need a higher category can use SLH-DSA-SHA2-192s or SLH-DSA-SHA2-256s. NSA's CNSA 2.0 suite does not include SLH-DSA at any security level, so this TAP does not help systems that must comply with CNSA 2.0.&nbsp;
+What about higher security levels? SLH-DSA-SHA2-128s is NIST security category 1, SLH-DSA-SHA2-192s is category 3 and SLH-DSA-SHA2-256s is category 5. Repositories that need a higher category can use SLH-DSA-SHA2-192s or SLH-DSA-SHA2-256s. NSA's CNSA 2.0 suite does not include SLH-DSA at any security level, so this TAP does not help systems that must comply with CNSA 2.0.
 
-Why not HashSLH-DSA? Pure SLH-DSA over an application-defined digest follows the approach already adopted by TAP 21\. FIPS 205 explicitly discusses application-level hashing and generally prefers pure signing. Using the pure variant also improves compatibility with cryptographic providers that do not expose a native HashSLH-DSA interface.
+Why not HashSLH-DSA? Pure SLH-DSA over an application-defined digest follows the approach already adopted by TAP 21. FIPS 205 explicitly discusses application-level hashing and generally prefers pure signing. Using the pure variant also improves compatibility with cryptographic providers that do not expose a native HashSLH-DSA interface.
 
 Why not the limited-signature parameter sets? NIST draft SP 800-230 proposes additional SLH-DSA parameter sets with smaller signatures and a limit of 2^24 signatures per key. A root key signs far fewer times than that, so these sets would suit TUF. They are not included because SP 800-230 is still a draft. A future version of this TAP can add them.
 
@@ -151,7 +149,7 @@ Why not the limited-signature parameter sets? NIST draft SP 800-230 proposes add
 2. Application-level hashing: hashing the metadata before signing introduces an additional dependency on the collision and second-preimage resistance of the hash function. SHA-512 meets the classical security strength requirements specified in FIPS 205, Section 10.2, for all three parameter sets. A future protocol version can change the hash function if necessary.  
 3. Domain separation: as in TAP 21, the `tuf` prefix and version byte distinguish the signing input from unprefixed digests and signing inputs defined by other protocol versions. Protection against replay, rollback and freeze attacks remains the responsibility of TUF's existing verification mechanisms.  
 4. Stateless: unlike LMS and XMSS, SLH-DSA keeps no signing state. A key can be backed up and restored without the risk of reusing a one-time key.  
-5. Shared hash dependency: Although ML-DSA and SLH-DSA rely on different underlying signature assumptions, both schemes use SHA-512 for application-level hashing in protocol version 1\. A practical attack against this hashing step could affect both schemes. Combining them provides signature algorithm diversity, but not complete cryptographic independence.
+5. Shared hash dependency: Although ML-DSA and SLH-DSA rely on different underlying signature assumptions, both schemes use SHA-512 for application-level hashing in protocol version 1. A practical attack against this hashing step could affect both schemes. Combining them provides signature algorithm diversity, but not complete cryptographic independence.
 
 # Backwards Compatibility
 
@@ -179,7 +177,7 @@ Integration into securesystemslib's signing and verification interfaces and end-
 
 ## Size
 
-Sizes are measured as encoded in TUF metadata, using hexadecimal encoding for signatures and PEM encoding for public keys, counted the same way as in TAP 21\. Public key sizes include JSON escaping of PEM newline characters and exclude the surrounding quotation marks.
+Sizes are measured as encoded in TUF metadata, using hexadecimal encoding for signatures and PEM encoding for public keys, counted the same way as in TAP 21. Public key sizes include JSON escaping of PEM newline characters and exclude the surrounding quotation marks.
 
 | Type | Public key bytes | Signature bytes |
 | :---- | :---- | :---- |
@@ -189,9 +187,7 @@ Sizes are measured as encoded in TUF metadata, using hexadecimal encoding for si
 | SLH-DSA-SHA2-192s | 146 (0.8x) | 32448 (225.3x) |
 | SLH-DSA-SHA2-256s | 170 (0.9x) | 59584 (413.8x) |
 
-&nbsp;
-
-The ECDSA and ML-DSA-65 values are taken from TAP 21\. The SLH-DSA values were measured using the prototype implementation.
+The ECDSA and ML-DSA-65 values are taken from TAP 21. The SLH-DSA values were measured using the prototype implementation.
 
 The raw public key and signature sizes are:
 
@@ -200,8 +196,6 @@ The raw public key and signature sizes are:
 | SLH-DSA-SHA2-128s | 32 | 7856 |
 | SLH-DSA-SHA2-192s | 48 | 16224 |
 | SLH-DSA-SHA2-256s | 64 | 29792 |
-
-&nbsp;
 
 For the example root in TAP 21 (6 keys, 5 signatures), the combined size of the encoded public keys and signatures is:
 
@@ -212,8 +206,6 @@ For the example root in TAP 21 (6 keys, 5 signatures), the combined size of the 
 | SLH-DSA-SHA2-128s | 79316 |
 | SLH-DSA-SHA2-192s | 163116 |
 | SLH-DSA-SHA2-256s | 298940 |
-
-&nbsp;
 
 These values exclude the remaining metadata fields and JSON structural overhead.
 
@@ -234,8 +226,6 @@ Key generation, metadata canonicalization, application-level hashing, key serial
 | SLH-DSA-SHA2-128s | 208.743 | 1.754 |
 | SLH-DSA-SHA2-192s | 492.580 | 2.902 |
 | SLH-DSA-SHA2-256s | 485.360 | 3.724 |
-
-&nbsp;
 
 Although signing takes approximately 0.21 to 0.49 seconds, verification takes approximately 1.75 to 3.72 milliseconds in this environment. This is consistent with the intended use of SLH-DSA for roles that sign infrequently, particularly the root role.
 
@@ -283,9 +273,9 @@ python -m pip install pycryptodome==4.7.0 securesystemslib==1.5.1
 To reproduce the performance measurements and correctness tests:
 
 ```sh
-python slh_dsa_tuf_experiment.py \
-    --sign-n 100 \
-    --verify-n 1000 \
+python slh_dsa_tuf_experiment.py 
+    --sign-n 100 
+    --verify-n 1000 
     --out results
 ```
 
@@ -295,11 +285,11 @@ With OpenSSL 3.5 or newer, the generated signatures can be independently verifie
 
 ```sh
 for p in 128s 192s 256s; do
-    openssl pkeyutl -verify -rawin \
-        -pubin \
-        -inkey "results/slh-dsa-sha2-$p/public.pem" \
-        -in "results/slh-dsa-sha2-$p/pre-sign.bin" \
-        -sigfile "results/slh-dsa-sha2-$p/signature.bin" \
+    openssl pkeyutl -verify -rawin 
+        -pubin 
+        -inkey "results/slh-dsa-sha2-$p/public.pem" 
+        -in "results/slh-dsa-sha2-$p/pre-sign.bin" 
+        -sigfile "results/slh-dsa-sha2-$p/signature.bin" 
         || exit 1
 done
 ```
