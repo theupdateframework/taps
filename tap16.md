@@ -1,12 +1,13 @@
 * TAP: 16
 * Title: Snapshot Merkle Trees
 * Version: 0
-* Last-Modified: 22/01/2021
+* Last-Modified: 26/12/2026
 * Author: Marina Moore, Justin Cappos
 * Type: Standardization
 * Status: Draft
 * Content-Type: markdown
 * Created: 14/09/2020
+* Requires: TAP-TBD (Transparency logging of metadata)
 * +TUF-Version:
 * +Post-History:
 
@@ -56,19 +57,30 @@ same snapshot by ensuring that the Merkle tree roots match. Due to the
 properties of secure hash functions, any two leaves of a Merkle tree with the
 same root are from the same tree.
 
-In order to prevent rollback attacks between Merkle trees, this proposal
-introduces third-party auditors. These auditors are responsible for downloading
-all nodes of each Merkle tree to ensure that no version numbers have decreased
-between generated trees. This achieves rollback protection without every client
+A client that downloads only one leaf cannot check the rest of the tree. It
+cannot tell whether a version number in another leaf has decreased, or whether
+the repository shows a different tree to other clients. This proposal therefore
+relies on the transparency log defined in TAP TBD (Transparency logging of metadata).
+The repository records each snapshot metadata file, and so each Merkle root, in
+a public log. Clients check that the root they use is logged, and monitors
+download all nodes of each logged tree to ensure that no version numbers have
+decreased between trees. This gives rollback protection without every client
 having to store the version information for every targets metadata file.
+Whether a client waits for the monitors' check before it uses a tree is an
+[open question](#open-question-detection-or-prevention) in this draft.
+
+Earlier drafts of this TAP gave both of these jobs to third-party auditors. The
+protection against showing different trees to different clients is now
+specified in TAP TBD (Transparency logging of metadata).
 
 # Specification
 
-This proposal replaces the single snapshot metadata file with a snapshot Merkle
-metadata file for each targets metadata file. The repository generates these
+This proposal replaces the list of targets metadata files in snapshot metadata
+with the root of a Merkle tree, and adds a snapshot Merkle metadata file for
+each targets metadata file. The repository generates these
 snapshot Merkle metadata files by building a Merkle tree using all targets
 metadata files and storing the path to each targets metadata file in the
-snapshot Merkle metadata. The root of this Merkle tree is stored in timestamp
+snapshot Merkle metadata. The root of this Merkle tree is stored in snapshot
 metadata to allow for client verification. The client uses the path stored in
 the snapshot Merkle metadata for a targets metadata file, along
 with the root of the Merkle tree, to ensure that metadata is from the given
@@ -111,7 +123,10 @@ In addition the path should contain direction information so that the client
 will know whether each listed node is a left or right sibling when reconstructing the
 tree.
 
-This information will be included in the following metadata format:
+While the exact format will depend on the algorithm specified in a POUF,
+each leaf must contain equivalent information to the version information
+defined for snapshot metadata. We provide an example metadata format:
+
 ```
 { “leaf_contents”: {METAFILES},
   “merkle_path”: {INDEX:HASH}
@@ -123,9 +138,17 @@ Where `METAFILES` is the version information as defined for snapshot metadata,
 `INDEX` provides the ordering of nodes, `HASH` is the hash of the sibling node,
 and `DIR` indicates whether the given node is a left or right sibling.
 
-In addition, the following optional field will be added to timestamp metadata.
-If this field is included, the client should use snapshot Merkle metadata to
-verify updates instead:
+Alternatively, if using a Merkle prefix tree, the hash of the `METAPATH` can
+be used as the location in the Merkle tree, with the version information in the
+node. The Merkle path and path directions can then be provided with this version
+information as the snapshot Merkle metadata file for each leaf.
+
+## Snapshot
+
+Snapshot metadata keeps its existing format, signatures and version number,
+with one change. The following optional field will be added to snapshot
+metadata. If this field is included, the client should use snapshot Merkle
+metadata to verify updates:
 
 ```
 ("merkle_root": ROOT_HASH)
@@ -133,26 +156,39 @@ verify updates instead:
 
 Where `ROOT_HASH` is the hash of the Merkle tree's root node.
 
-Note that snapshot Merkle metadata files do not need to be signed by a snapshot
-key because the path information will be verified based on the Merkle root
-provided in timestamp. Removing these signatures will provide additional space
-savings for clients.
+When `merkle_root` is included, `meta` must be an empty object, because the
+version information for each targets metadata file is in the leaves of the
+Merkle tree. The snapshot metadata file therefore stays small. The repository
+must publish a new version of snapshot metadata each time the Merkle tree
+changes. Timestamp metadata is unchanged: it lists the snapshot metadata file
+as it does today.
 
-Previous versions of snapshot Merkle metadata files using the current timestamp
-key must remain available to clients and auditors. The repository may store
+Note that snapshot Merkle metadata files do not need to be signed, because the
+path information will be verified based on the Merkle root provided in snapshot
+metadata, which is signed by the snapshot key. Removing these signatures will
+provide additional space savings for clients.
+
+Earlier drafts of this TAP stored `merkle_root` in timestamp metadata. Keeping
+it in snapshot metadata gives each Merkle tree a version number, keeps the
+snapshot key in use, and lets the transparency log of
+TAP TBD (Transparency logging of metadata), which logs snapshot metadata,
+cover the Merkle root without any change to that TAP.
+
+Previous versions of snapshot Merkle metadata files using the current snapshot
+key must remain available to clients and monitors. The repository may store
 snapshot Merkle metadata files using consistent snapshots to facilitate
 access to previous Merkle trees.
 
 ## Merkle tree verification
 
-If a client sees the `merkle_root` field in timestamp metadata, they will use
+If a client sees the `merkle_root` field in snapshot metadata, they will use
 the snapshot Merkle metadata to check version information. If this field is
 present, the client will download the snapshot Merkle metadata file only for
 the targets metadata the client is attempting to update. The client will verify the
-snapshot Merkle metadata file by reconstructing the Merkle tree and comparing
-the computed root hash to the hash provided in timestamp metadata. If the
-hashes do not match, the snapshot Merkle metadata is invalid. Otherwise, the
-client will use the version information in the verified snapshot Merkle
+snapshot Merkle metadata file by reconstructing the path through the Merkle tree
+and comparing the computed root hash to the hash provided in snapshot metadata.
+If the hashes do not match, the snapshot Merkle metadata is invalid. Otherwise,
+the client will use the version information in the verified snapshot Merkle
 metadata to proceed with the update.
 
 For additional rollback protection, the client may download previous versions
@@ -162,50 +198,132 @@ these files, the client should compare the version information in the previous
 Merkle trees to the information in the current Merkle tree to ensure that the
 version numbers have never decreased. In order to allow for fast forward attack
 recovery (discussed further in Security Analysis), the client should only
-download previous versions whose root hashes were signed for with the same timestamp key.
+download previous versions whose root hashes were signed for with the same snapshot key.
 
-## Auditing Merkle trees
+## Transparency logging
 
-In order to ensure the validity of all targets metadata version information in the
-Merkle tree, third-party auditors should validate the entire tree each time it
-is updated. Auditors should download every snapshot Merkle file, verify the
-paths, check the root hash against the hash provided in timestamp metadata,
-and ensure that the version information has not decreased for each leaf.
-Alternatively, the repository may provide auditors with information about the
-contents and ordering of leaf nodes so that the auditors can more efficiently
-verify the entire tree.
+A client that uses snapshot Merkle metadata sees only the leaves it downloads,
+so it cannot tell whether other clients are given a different Merkle tree. This
+protection is specified in TAP TBD (Transparency logging of metadata), and
+not in this TAP.
 
-An auditor should validate all versions of the Merkle tree signed by the
-current timestamp key. For fast-forward attack recovery, the auditor should
-not check for a rollback attack after the timestamp key
-has been replaced. This means that all new auditors should check the Merkle
-trees signed with the current timestamp keys before attesting to the validity
-of the current Merkle tree.
+A repository that includes `merkle_root` in snapshot metadata must enable
+transparency logging as defined in that TAP. Each version of snapshot metadata,
+and so each Merkle root, is then recorded in a public log, and clients verify
+that the snapshot metadata is logged before they use its `merkle_root`. No
+change to that TAP is needed, because the logged file is still snapshot
+metadata.
 
-## Client interaction with auditors
+That TAP also requires a log entry for each metadata file that snapshot lists
+without a `sha256` hash. For that rule, a targets metadata file is listed by
+snapshot if it has a leaf in the Merkle tree, and its hashes are those in the
+leaf contents.
 
-Clients must ensure that snapshot Merkle trees have been verified by an auditor.
-To do so, implementations may use a few different mechanisms:
+## Monitoring Merkle trees
 
-* Auditors may provide an additional signature for timestamp metadata that
-indicates that they have verified the contents of the Merkle tree whose root
-is in that timestamp file. Using this signature, clients can check whether a
-particular third party has approved the Merkle tree. To use this mechanism,
-the auditor's key should be included in the root metadata.
+Transparency logging records which Merkle roots were published, but it does not
+check what is inside each tree. In order to ensure the validity of all targets
+metadata version information in the Merkle tree, monitors (as defined in
+TAP TBD (Transparency logging of metadata)) should validate the entire tree
+each time a new snapshot metadata file is logged. Monitors should download
+every snapshot Merkle file, verify the paths, check the root hash against the
+hash provided in the logged snapshot metadata, and ensure that the version
+information has not decreased for each leaf since the previous logged tree.
+Alternatively, the repository may provide monitors with information about the
+contents and ordering of leaf nodes so that the monitors can more efficiently
+verify the entire tree. The repository should be one of these monitors.
 
-* Auditors may host a list of verified Merkle roots for a given repository,
-signed by the auditor's key. Clients may be configured with the auditor's key,
-or get it from the root metadata.
+A monitor should validate all versions of the Merkle tree signed by the
+current snapshot key. For fast-forward attack recovery, the monitor should
+not check for a rollback attack after the snapshot key has been replaced.
+This means that a new monitor should check the Merkle trees signed with the
+current snapshot keys before it relies on the current Merkle tree.
 
-* Clients may use a secure API to verify that a given Merkle root has been
-verified by an auditor. This API should provide compromise resilience similar to
-TUF's root metadata.
+A monitor that finds a decreased version number, a leaf that does not verify
+against the logged root, or a tree it cannot download should report it to the
+repository, as that TAP describes for other evidence of misbehaviour.
+
+Whether a client waits for this check before it uses a tree is not decided in
+this draft. See the next section.
+
+## Open question: detection or prevention
+
+This draft does not yet decide whether a monitor's check happens after a tree
+is published (detection), or must happen before a client uses the tree
+(prevention). The options below are for discussion. The rest of this TAP is
+written so that any of them can be adopted.
+
+In every option, monitors perform the checks in [Monitoring Merkle
+trees](#monitoring-merkle-trees), the repository logs each snapshot metadata
+file, and clients keep their own rollback check for the targets metadata files
+they have verified before.
+
+### Option A: detection
+
+Monitors check each tree after it is published. The repository does not wait
+for them, and clients check only that snapshot metadata is logged.
+
+* No metadata formats, keys or client steps are needed beyond those of
+  TAP TBD (Transparency logging of metadata).
+* Publishing is not delayed, and does not depend on monitors being available.
+* A rollback of a targets metadata file that a client has not verified before
+  is detected after publication. A client may install the rolled-back version
+  before the repository can react. This is weaker than the existing
+  specification, in which the client itself checks every version number listed
+  in snapshot metadata.
+
+### Option B: prevention
+
+A client uses a Merkle tree only if a threshold of monitors has approved it.
+Root metadata lists the monitors' keys and the threshold. A monitor approves a
+tree by signing the version number of the snapshot metadata file and its
+`merkle_root` after completing its checks, and the repository publishes these
+approvals next to the snapshot metadata. The approvals could be signatures
+stored with the snapshot metadata, or entries in the transparency log of
+TAP TBD (Transparency logging of metadata) that clients verify in the same
+way as other log entries.
+
+* If a threshold of monitors is honest, clients have the same rollback
+  protection as the existing specification.
+* The repository cannot publish a new tree until enough monitors have checked
+  it. For a very large tree this delays every update, including security
+  fixes, and a monitor outage stops publishing. This was the limitation of the
+  auditor signatures in earlier drafts of this TAP.
+* This TAP would need to specify the monitor keys and threshold in root
+  metadata, the format of an approval, and the client step that checks
+  approvals.
+
+### Option C: the repository chooses
+
+Root metadata lists monitors and an approval threshold as in option B, but the
+threshold may be zero. With a threshold of zero, clients behave as in option A.
+With a higher threshold, clients behave as in option B.
+
+* Each repository can balance publishing speed against rollback protection,
+  and can change its choice in a new version of root metadata.
+* Clients must implement both behaviours, and two repositories that both use
+  this TAP can give different protection.
+* This TAP would need the same additions as option B.
+
+### Option D: waiting period
+
+As in option A, monitors do not sign anything. A client uses a tree only after
+its snapshot metadata has been in the log for a minimum time, which root
+metadata sets. This gives monitors time to check the tree and the repository
+time to replace its snapshot keys in root metadata, which clients update first.
+
+* No monitor keys or approval format are needed.
+* Every update, including security fixes, is delayed by the waiting period.
+* The client needs a trustworthy time at which the snapshot metadata was
+  logged, which TAP TBD (Transparency logging of metadata) would have to
+  provide.
+* A monitor that is slower than the waiting period gives no protection.
 
 ## Garbage collection
 
-When a threshold of timestamp keys are revoked and replaced, the repository no
-longer needs to store snapshot Merkle files signed by the previous timestamp
-keys. Replacing the timestamp keys is an opportunity for fast forward attack
+When a threshold of snapshot keys are revoked and replaced, the repository no
+longer needs to store snapshot Merkle files signed by the previous snapshot
+keys. Replacing the snapshot keys is an opportunity for fast forward attack
 recovery, and so all version information from before the replacement is no
 longer valid. At this point, the repository may garbage collect all snapshot
 Merkle metadata files.
@@ -229,44 +347,61 @@ attack to any version released
 before the previous update cycle, even if the timestamp and snapshot keys
 are compromised.
 
-Using snapshot Merkle trees, rollback attacks are prevented by both the
-client verification and by third party auditors. If no keys are compromised,
-the timestamp keys protect against a rollback attack by ensuring a valid
-snapshot Merkle tree. If the timestamp key is compromised, the client
-verification of previous Merkle trees provides rollback protection for the
-individual targets metadata files that are verified. However, if the attacker
-controls the repository and timestamp keys, they may provide malicious previous
-Merkle trees. For full rollback protection, clients rely on third party
-auditors. Third party auditors store the previous version of
-all metadata, and will detect when the version number decreases in a new
-Merkle tree. As long as the client checks for an auditor’s verification, the
-client will not install the rolled-back version of the target.
+Using snapshot Merkle trees, rollback attacks are prevented by client
+verification and detected by monitors. If no keys are compromised, the snapshot
+keys protect against a rollback attack by ensuring a valid snapshot Merkle
+tree, and the client's existing rollback check on the version number of
+snapshot metadata prevents a return to an older tree. If the timestamp and
+snapshot keys are compromised, the client verification of previous Merkle trees
+provides rollback protection for the individual targets metadata files that are
+verified. However, if the attacker controls the repository and these keys, they
+may provide malicious previous Merkle trees. For rollback protection across the
+whole tree, clients rely on the transparency log and its monitors. Every
+snapshot metadata file that a client accepts is logged, so the attacker cannot
+give a client a Merkle root that is hidden from monitors. Monitors store the
+previous version of all leaves, and will detect when a version number decreases
+in a new Merkle tree.
 
-In summary, without auditors, a client is vulnerable to rollback attacks when an attacker
-controls the timestamp key. With auditors, the client has the same rollback
-protection as the existing TUF specification.
+How much protection this gives depends on the [open
+question](#open-question-detection-or-prevention) above. Without transparency
+logging and monitors, a client is vulnerable to rollback attacks on targets
+metadata files it has not verified before when an attacker controls the
+timestamp and snapshot keys.
+
+With detection (option A), such a rollback is recorded publicly and detected by
+monitors, but it is not blocked before the client uses the tree. This is weaker
+than the existing TUF specification. A waiting period (option D) narrows that
+window but does not close it.
+
+With prevention (option B, or option C with a threshold above zero), a client
+that checks for monitor approval will not install the rolled-back version as
+long as a threshold of monitors is honest. The client then has the same
+rollback protection as the existing TUF specification.
 
 ## Fast forward attack
 
-If an attacker is able to compromise the timestamp key, they may arbitrarily
-increase the version number of a target in the snapshot Merkle metadata. If
+If an attacker is able to compromise the timestamp and snapshot keys, they may
+arbitrarily increase the version number of a target in the snapshot Merkle
+metadata. If
 they increase it to a sufficiently large number (say the maximum integer value),
 the client will not accept any future version of the target as the version
 number will be below the previous version.
 
 In the current specification, repositories can recover from a fast forward
-attack by replacing a threshold of timestamp keys. If the client sees that
-a threshold of timestamp keys were replaced, it deletes the currently trusted
-version information.
+attack by replacing a threshold of timestamp or snapshot keys. If the client
+sees that a threshold of these keys were replaced, it deletes the currently
+trusted version information.
 
 Snapshot Merkle trees also reset snapshot information after a replacement of
-a threshold of timestamp keys in order to recover from fast forward attacks.
-Auditors and clients should not check version information from before a
-timestamp key replacement when verifying the Merkle tree.
+a threshold of snapshot keys in order to recover from fast forward attacks.
+Monitors and clients should not check version information from before a
+snapshot key replacement when verifying the Merkle tree.
+TAP TBD (Transparency logging of metadata) has further rules for a
+repository that resets version numbers.
 
 Thus, fast forward attack recovery with snapshot Merkle trees is the same
 as in the existing specification, but must be performed by both clients and
-auditors.
+monitors.
 
 ## Mix and match attack
 
@@ -286,10 +421,19 @@ have version information in the same snapshot Merkle tree, the properties of
 secure hash functions ensure that these versions were part of the same snapshot.
 As in the existing specification, a mix and match attack would be possible
 if an attacker was able to replace the snapshot Merkle tree using compromised
-timestamp keys.
+timestamp and snapshot keys.
 
 Snapshot Merkle trees provide the same protection against mix and match attacks
 as the existing specification.
+
+## Split view
+
+An attacker who holds the timestamp and snapshot keys could sign one Merkle
+tree for most clients and a different one for a chosen client. Each client
+would see a valid tree. This TAP does not address that attack. It is addressed
+by TAP TBD (Transparency logging of metadata), which this TAP requires:
+every snapshot metadata file that a client accepts is in a public log, so the
+second tree is visible to monitors.
 
 
 # Backwards Compatibility
@@ -300,14 +444,16 @@ compatibility for clients and repositories.
 | Parties that support snapshot Merkle trees | Result |
 | ------------------------------------------ | ------ |
 | Client and repository support this TAP | Client and repository are compatible |
-| Client supports this TAP, but repository does not | Client and repository are compatible. The timestamp metadata provided by the repository will never contain the `merkle_root` field, and so the client will not look for snapshot Merkle metadata. |
-| Repository supports this TAP, but client does not | Client and repository are not compatible. If the repository uses snapshot Merkle metadata, the client will not recognise the `merkle_root` field as valid. |
+| Client supports this TAP, but repository does not | Client and repository are compatible. The snapshot metadata provided by the repository will never contain the `merkle_root` field, and so the client will not look for snapshot Merkle metadata. |
+| Repository supports this TAP, but client does not | Client and repository are not compatible. If the repository uses snapshot Merkle metadata, snapshot metadata no longer lists the targets metadata files, and the client will not use the `merkle_root` field. |
 | Neither client nor repository supports this TAP | Client and repository are compatible |
 
 # Augmented Reference Implementation
 
-https://github.com/theupdateframework/python-tuf/pull/1113/
-TODO: auditor implementation
+* https://github.com/theupdateframework/python-tuf/pull/1113/
+* https://github.com/znewman01/scalingsnapshots/blob/main/sssim/src/authenticator/merkle.rs
+
+Both predate this revision of the TAP.
 
 # Copyright
 
